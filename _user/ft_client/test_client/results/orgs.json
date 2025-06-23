@@ -1892,6 +1892,13 @@
             }
           },
           "protection": {
+            "cooldown_lookback": {
+              "type": "IntParameter",
+              "low": 0,
+              "high": 4,
+              "default": 2,
+              "optimize": true
+            },
             "low_profit_trade_limit": {
               "type": "IntParameter",
               "low": 0,
@@ -1904,13 +1911,6 @@
               "low": 0,
               "high": 12,
               "default": 6,
-              "optimize": true
-            },
-            "stop_duration": {
-              "type": "IntParameter",
-              "low": 83,
-              "high": 113,
-              "default": 98,
               "optimize": true
             },
             "trade_limit": {
@@ -1935,11 +1935,11 @@
               "default": true,
               "optimize": true
             },
-            "cooldown_lookback": {
+            "stop_duration": {
               "type": "IntParameter",
-              "low": 0,
-              "high": 4,
-              "default": 2,
+              "low": 88,
+              "high": 118,
+              "default": 103,
               "optimize": true
             }
           }
