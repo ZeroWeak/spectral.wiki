@@ -5,8 +5,8 @@
 # Ref: https://strat.ninja/ranking.php
 #
 hr='------------------------------------------------------------------------------------'
-SCORE=100
 FEE=0.003322
+[[ -z "${SCORE+x}" ]] && SCORE=100
 STRATEGY=user_data/strategies/fibbo.json
 HYPEROPT_PARAM=user_data/strategies/hyperopt_params.json
 EDGEFILE=user_data/config_examples/config_edge.example.json
@@ -48,7 +48,7 @@ hyperopt() {
   jq -c --argjson ids "[$(echo "$*" | sed 's/ /,/g')]" '.pipelines[] | select(.id as $id | $ids | index($id))' $HYPERFILE | while read -r pipeline; do
     end_date=$(date +"%Y%m%d")
     days=$(echo "$pipeline" | jq -r '.days')
-    start_date=$(date -d "$days days ago" +"%Y%m%d")
+    start_date=$(date -d "11 days ago" +"%Y%m%d")
 
     id=$(echo "$pipeline" | jq -r '.id')
     epochs=$(echo "$pipeline" | jq -r '.epochs')
@@ -77,6 +77,7 @@ hyperopt() {
           --arg ref "$DEFAULT_BRANCH" \
           --argjson params "$params" \
           --arg runId "$GITHUB_RUN_ID" \
+          --arg score "$SCORE" \
           --arg space "$space" \
           --arg loss "$loss" \
           '{ref: $ref, inputs: {
@@ -84,6 +85,7 @@ hyperopt() {
              {
                loss: $loss,
                space: $space,
+               score: $score,
                run_id: $runId,
                params: $params
              } | @json
@@ -92,8 +94,9 @@ hyperopt() {
        "https://api.github.com/repos/$GITHUB_REPOSITORY/actions/workflows/matrix.yml/dispatches"
     done
 
+    [[ "$GITHUB_JOB" == "lexering" ]] && epochs=$((epochs * 10))
     spaces=$(echo "$pipeline" | jq -r '.spaces | join(" ")')  # Space-separated
-    echo -e "\n$hr\nID: $id 👉 Running $loss\nSpaces: $spaces | Days: $days | Epochs: $epochs\n$hr"
+    echo -e "\n$hr\nID: $id 👉 Running $loss\nSpaces: $spaces | Days: 11 | Epochs: $epochs\n$hr"
     freqtrade hyperopt --timerange ${start_date}-${end_date} --epochs ${epochs} -j 4 \
       --spaces ${spaces} --ignore-missing-spaces --hyperopt-loss ${loss} \
       --enable-protections --analyze-per-epoch  --random-state ${id} \
@@ -108,6 +111,7 @@ hyperopt() {
     calculate_score
     NEW_SCORE=$SCORE
     echo "NEW SCORE: $NEW_SCORE"
+    OLD_SCORE=$(gh variable get SCORE)
 
     if (( $(echo "$NEW_SCORE > $OLD_SCORE" | bc -l) )); then
       cat $STRATEGY
@@ -117,7 +121,11 @@ hyperopt() {
         -H "X-GitHub-Api-Version: 2022-11-28" \
         -d "$(jq -n '{name:"PARAMS_JSON", value:$value}' --arg value "$(cat "$STRATEGY")")" \
          https://api.github.com/repos/$( [[ "$GITHUB_JOB" == "lexering" ]] && echo "$TARGET_REPOSITORY" || echo "$GITHUB_REPOSITORY" )/actions/variables/PARAMS_JSON
-      [[ "$GITHUB_JOB" != "lexering" ]] && gh workflow run "main.yml"
+      gh variable set SCORE --body "${NEW_SCORE}" && gh variable set JOB --body "${GITHUB_JOB}"
+    elif (( $(echo "$NEW_SCORE < $OLD_SCORE" | bc -l) )); then
+      if [[ "$GITHUB_JOB" == "lexering" ]] && [[ "$(gh variable get JOB)" != "lexering" ]]; then 
+        gh workflow run "main.yml"
+      fi
     fi
   done
 }
@@ -225,22 +233,28 @@ else
   #jq --slurpfile new_edge $EDGEFILE '.edge = $new_edge[0].edge' $CONFIG > config.json
   #freqtrade edge --fee=$FEE
 
-  echo -e "\n$hr\nRUN BACKTEST\n$hr"
-  freqtrade backtesting --help
-  cat $STRATEGY > /tmp/store.json
-  #rm -rf user_data/backtest_results/*
-  freqtrade backtesting --fee=$FEE --timerange="$TB" --enable-protections
+  if [[ "$SCORE" == "100" ]]; then
+    echo -e "\n$hr\nRUN BACKTEST\n$hr"
+    freqtrade backtesting --help
+    cat $STRATEGY > /tmp/store.json
+    #rm -rf user_data/backtest_results/*
+    freqtrade backtesting --fee=$FEE --timerange="$TB" --enable-protections
 
-  # Scoring breakdown:
-  # Winrate: 25 pts
-  # Profit per trade: 25 pts
-  # Total profit: 25 pts
-  # Drawdown ratio: 20 pts
-  # Trade count bonus (capped): 5 pts
-  calculate_score
+    # Scoring breakdown:
+    # Winrate: 25 pts
+    # Profit per trade: 25 pts
+    # Total profit: 25 pts
+    # Drawdown ratio: 20 pts
+    # Trade count bonus (capped): 5 pts
+    calculate_score
+    gh variable set JOB --body "${GITHUB_JOB}"
+  fi
+  
   OLD_SCORE=$SCORE
   echo "SCORE: $OLD_SCORE"
-  if [[ "$OLD_SCORE" == "100" ]]; then
+  if [[ "$OLD_SCORE" != "100" ]]; then
+    gh variable set SCORE --body "${SCORE}"
+  else
     [[ "$GITHUB_JOB" == "lexering" ]] && gh workflow run "main.yml"
     exit 1
   fi
